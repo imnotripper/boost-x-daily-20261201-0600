@@ -1,12 +1,12 @@
 // boost-x-daily-20261201-0600 — entry program (Node 22, standard library only).
 //
-// The entry is the X posts themselves: up to 4 posts from one public
+// The entry is the X posts themselves: up to four posts from one public
 // account (@anyepajah), each quoting or directly replying to a different
 // one of make.fun's newest posts on x.com/makefunai (pool floor:
 // https://x.com/makefunai/status/2127044154693984262), each carrying
 // make.fun (or @makefunai) and one of our play codes in its own words.
 // POSTS.json at the repository root names those posts; this program only
-// validates the list and copies it to $MAKEFUN_OUTPUT_DIR/POSTS.json.
+// checks the list and copies it to $MAKEFUN_OUTPUT_DIR/POSTS.json.
 // The house reads the posts and their counts from X itself — nothing
 // this program writes is scored.
 //
@@ -24,81 +24,102 @@ import { join } from "node:path";
 
 const BOT_DIR = process.env.MAKEFUN_BOT_DIR ?? "/bot";
 const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
-const MAX_BYTES = 16384;
-const MAX_POSTS = 4;
-const MIN_POSTS = 1;
+const POSTS_FILE = "POSTS.json";
+const LIMIT_BYTES = 16384;
+const MAX_COUNT = 4;
+const MIN_COUNT = 1;
 
-// An X post address as X shows it, optionally with a query or fragment
-// after it (read past). Host may be x.com or twitter.com, with or
-// without www./mobile.; /i/web/status/<id> is also read.
-const POST_URL =
-  /^https:\/\/(www\.|mobile\.)?(x\.com|twitter\.com)\/[^/\s]+\/status\/\d+([?#].*)?$/;
-const I_WEB_URL =
-  /^https:\/\/(www\.|mobile\.)?(x\.com|twitter\.com)\/i\/web\/status\/\d+([?#].*)?$/;
+const HOSTS = new Set(["x.com", "www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"]);
 
-function fail(message: string): never {
-  console.error(`POSTS.json invalid: ${message}`);
+function die(reason: string): never {
+  console.error(`POSTS.json invalid: ${reason}`);
   process.exit(1);
 }
 
-// Read and parse POSTS.json, returning the validated post list.
-function loadPosts(): string[] {
-  const src = join(BOT_DIR, "POSTS.json");
-  let raw: Buffer;
+function splitPath(url: URL): string[] {
+  return url.pathname.split("/").filter((part) => part.length > 0);
+}
+
+function postIdOf(raw: string): string | null {
+  let parsed: URL;
   try {
-    raw = readFileSync(src);
-  } catch (err) {
-    fail(`could not be read from ${BOT_DIR} (${(err as Error).message})`);
+    parsed = new URL(raw);
+  } catch {
+    return null;
   }
-  if (raw!.length > MAX_BYTES) {
-    fail(`is ${raw!.length} bytes, over the ${MAX_BYTES} byte limit`);
+  if (parsed.protocol !== "https:") return null;
+  if (!HOSTS.has(parsed.hostname.toLowerCase())) return null;
+  const parts = splitPath(parsed);
+  // /<handle>/status/<id> or /i/web/status/<id>
+  if (parts.length === 3 && parts[1] === "status" && /^\d{18,19}$/.test(parts[2])) {
+    return parts[2];
   }
-  let parsed: unknown;
+  if (parts.length === 4 && parts[0] === "i" && parts[1] === "web" && parts[2] === "status" && /^\d{18,19}$/.test(parts[3])) {
+    return parts[3];
+  }
+  return null;
+}
+
+function handleOf(raw: string): string | null {
+  const parsed = new URL(raw);
+  const parts = splitPath(parsed);
+  if (parts.length === 3 && parts[1] === "status") return parts[0].toLowerCase();
+  return null; // /i/web/status/<id> carries no handle
+}
+
+function loadList(): string[] {
+  const path = join(BOT_DIR, POSTS_FILE);
+  let bytes: Buffer;
   try {
-    parsed = JSON.parse(raw!.toString("utf8"));
+    bytes = readFileSync(path);
   } catch (err) {
-    fail(`is not valid JSON (${(err as Error).message})`);
+    die(`could not be read from ${BOT_DIR} (${(err as Error).message})`);
   }
-  const posts = (parsed as { posts?: unknown }).posts;
+  if (bytes!.length > LIMIT_BYTES) {
+    die(`is ${bytes!.length} bytes, over the ${LIMIT_BYTES} byte limit`);
+  }
+  let data: unknown;
+  try {
+    data = JSON.parse(bytes!.toString("utf8"));
+  } catch (err) {
+    die(`is not valid JSON (${(err as Error).message})`);
+  }
+  const posts = (data as { posts?: unknown }).posts;
   if (!Array.isArray(posts)) {
-    fail(`must be an object {"posts": [...]}, got no list`);
+    die(`must be an object {"posts": [...]}, got no list`);
   }
-  if (posts.length < MIN_POSTS || posts.length > MAX_POSTS) {
-    fail(`must list ${MIN_POSTS} to ${MAX_POSTS} posts, got ${posts.length}`);
+  if (posts.length < MIN_COUNT || posts.length > MAX_COUNT) {
+    die(`must list ${MIN_COUNT} to ${MAX_COUNT} posts, got ${posts.length}`);
   }
-  const seen = new Set<string>();
+  const ids = new Set<string>();
   const handles = new Set<string>();
-  for (const url of posts) {
-    if (typeof url !== "string" || (!POST_URL.test(url) && !I_WEB_URL.test(url))) {
-      fail(`not an X post address: ${String(url)}`);
+  for (const entry of posts) {
+    if (typeof entry !== "string") {
+      die(`not an X post address: ${String(entry)}`);
     }
-    // Guard against a truncated or placeholder id: real X post ids are
-    // 18-19 digits. A short id (e.g. a pasted stub) would fail the gate.
-    const id = url.match(/\/status\/(\d+)/)?.[1] ?? "";
-    if (id.length < 18) {
-      fail(`post id looks truncated or placeholder: ${url}`);
+    const id = postIdOf(entry);
+    if (id === null) {
+      die(`not an X post address with an 18-19 digit id: ${entry}`);
     }
-    // The gate requires every post to come from ONE X account, so
-    // refuse a list mixing handles here instead of at the gate.
-    const handle = url.match(/\.com\/([^/]+)\/status\//)?.[1]?.toLowerCase();
-    if (handle) handles.add(handle);
-    // The gate reads a repeated post once, but a duplicate in our own
-    // list is a mistake — refuse it here so it never ships.
-    const key = url.split(/[?#]/)[0].toLowerCase();
-    if (seen.has(key)) {
-      fail(`post listed twice: ${url}`);
+    if (ids.has(id)) {
+      die(`post listed twice: ${entry}`);
     }
-    seen.add(key);
+    ids.add(id);
+    const handle = handleOf(entry);
+    if (handle !== null) handles.add(handle);
   }
   if (handles.size > 1) {
-    fail(`posts must all be from one X account, got: ${[...handles].join(", ")}`);
+    die(`posts must all be from one X account, got: ${[...handles].join(", ")}`);
   }
   return posts as string[];
 }
 
-const posts = loadPosts();
-mkdirSync(OUTPUT_DIR, { recursive: true });
-copyFileSync(join(BOT_DIR, "POSTS.json"), join(OUTPUT_DIR, "POSTS.json"));
-console.log(
-  `wrote ${join(OUTPUT_DIR, "POSTS.json")} (${posts.length} post${posts.length > 1 ? "s" : ""})`,
-);
+function main(): void {
+  const posts = loadList();
+  mkdirSync(OUTPUT_DIR, { recursive: true });
+  copyFileSync(join(BOT_DIR, POSTS_FILE), join(OUTPUT_DIR, POSTS_FILE));
+  const ids = posts.map((entry) => postIdOf(entry)).join(", ");
+  console.log(`wrote ${join(OUTPUT_DIR, POSTS_FILE)} (${posts.length} post${posts.length > 1 ? "s" : ""}): ${ids}`);
+}
+
+main();
