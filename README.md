@@ -12,14 +12,14 @@ Four posts from one public X account ([@anyepajah](https://x.com/anyepajah)), ea
 
 ## The posts
 
-The four posts are being published by @anyepajah; `POSTS.json` at the repository root lists them once live (placeholder until posting is done — see below).
+The four posts are live from @anyepajah (posted 13:33–13:34 WIB 1 Dec 2026, each verified as a quote of a different pool post carrying its play code + @makefunai); `POSTS.json` at the repository root lists them.
 
 | # | Our post | Answers make.fun's post | Play code |
 |---|----------|------------------------|-----------|
-| 1 | _to be posted_ | a @makefunai post at/above the floor | `makefun-elevator-zebra-chariot` |
-| 2 | _to be posted_ | a different @makefunai post at/above the floor | `makefun-cruiser-board-hockey` |
-| 3 | _to be posted_ | a different @makefunai post at/above the floor | `makefun-berry-blender-velvet` |
-| 4 | _to be posted_ | a different @makefunai post at/above the floor | `makefun-chair-topaz-cobweb` |
+| 1 | https://x.com/anyepajah/status/2127652257667936433 | https://x.com/makefunai/status/2127044154693984262 | `makefun-elevator-zebra-chariot` |
+| 2 | https://x.com/anyepajah/status/2127652369106366653 | https://x.com/makefunai/status/2127104047454748981 | `makefun-cruiser-board-hockey` |
+| 3 | https://x.com/anyepajah/status/2127652528527745481 | https://x.com/makefunai/status/2127164702958498053 | `makefun-berry-blender-velvet` |
+| 4 | https://x.com/anyepajah/status/2127652606323634581 | https://x.com/makefunai/status/2127165006102057234 | `makefun-chair-topaz-cobweb` |
 
 `POSTS.json` at the repository root lists the four post URLs; `main.ts` (Node 22, standard library only) validates the list (1–4 `x.com`/`twitter.com` status URLs, all from one account, no duplicates, real 18–19 digit post ids, ≤16 KiB) and copies it to the output directory — the house reads the posts and their counts from X itself.
 
